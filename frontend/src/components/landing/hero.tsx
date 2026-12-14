@@ -1,14 +1,27 @@
 "use client";
  
-import Image from "next/image";
 import { motion } from "framer-motion";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "@/components/ui/Icons";
 import { BespokeButton } from "@/components/ui/BespokeButton";
- 
+
 export function Hero() {
   const ref = useRef<HTMLElement>(null);
- 
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [isVideoReady, setIsVideoReady] = useState(false);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    if (video.readyState >= 3) {
+      setIsVideoReady(true);
+    }
+    if (video.paused) {
+      video.play().catch(() => {});
+    }
+  }, []);
+
   return (
     <section
       ref={ref}
@@ -18,22 +31,34 @@ export function Hero() {
       {/* ── Framed card ── */}
       <div className="relative mx-auto h-full w-full overflow-visible">
         <div className="relative flex min-h-screen lg:h-full w-full flex-col overflow-visible lg:overflow-hidden">
- 
+
           {/* ── BG Video ── */}
           <motion.div
             id="hero-video-wrap"
             className="absolute inset-0 z-0 bg-black"
           >
+            <img
+              src="/images/hero-poster.webp?v=2"
+              alt=""
+              aria-hidden="true"
+              fetchPriority="high"
+              className="absolute inset-0 h-full w-full object-cover object-center"
+            />
             <video
+              ref={videoRef}
               autoPlay
               muted
               loop
               playsInline
               preload="auto"
-              poster="/images/tourist_premium.png"
-              className="h-full w-full object-cover object-center transition-opacity duration-1000"
+              poster="/images/hero-poster.webp?v=2"
+              onCanPlay={() => setIsVideoReady(true)}
+              onPlaying={() => setIsVideoReady(true)}
+              className={`relative h-full w-full object-cover object-center transition-opacity duration-700 ${
+                isVideoReady ? "opacity-100" : "opacity-0"
+              }`}
             >
-              <source src="/videos/hero.mp4" type="video/mp4" />
+              <source src="/videos/hero.mp4?v=3" type="video/mp4" />
             </video>
             <div className="absolute inset-0 bg-black/10" />
             <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/40" />

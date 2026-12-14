@@ -686,10 +686,10 @@ export default function ManageBodPage() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-white tracking-tight">
-            Manage Board of Directors
+            Manage BOD &amp; Global Representatives
           </h1>
           <p className="text-slate-400 mt-1 text-sm">
-            Add, edit, reorder, hide/publish, and customize the grid pattern for Board of Directors &amp; Global Representatives.
+            Switch tabs below to add, edit, reorder (drag &amp; drop), hide/publish, upload CDN photos, and customize grid patterns for both sections.
           </p>
         </div>
 

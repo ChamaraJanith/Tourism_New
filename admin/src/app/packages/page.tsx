@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
   RefreshCw,
@@ -10,8 +10,6 @@ import {
   Trash2,
   Eye,
   EyeOff,
-  ArrowUp,
-  ArrowDown,
   AlertTriangle,
   Copy,
   CheckCircle2,
@@ -23,6 +21,9 @@ import {
   Map,
   Loader2,
   X,
+  Move,
+  GripVertical,
+  Check,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import PackageEditorModal, { PackageFormPayload } from "./PackageEditorModal";
@@ -43,6 +44,12 @@ export default function PackagesPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "hidden">("all");
+
+  // Move / Drag-and-drop reorder states
+  const [isMoveMode, setIsMoveMode] = useState(false);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
+  const packagesRef = useRef<AdminPackage[]>([]);
 
   // Modal states
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -228,43 +235,78 @@ export default function PackagesPage() {
     }
   };
 
-  const handleMoveOrder = async (index: number, direction: -1 | 1) => {
-    if (tableMissing) return;
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= packages.length) return;
+  useEffect(() => {
+    packagesRef.current = packages;
+  }, [packages]);
 
-    const current = packages[index];
-    const neighbor = packages[targetIndex];
-
-    const currentOrder = current.display_order ?? index + 1;
-    const neighborOrder = neighbor.display_order ?? targetIndex + 1;
-
-    // Ensure distinct order numbers even if two rows shared the same value
-    const newCurrentOrder = neighborOrder === currentOrder ? targetIndex + 1 : neighborOrder;
-    const newNeighborOrder = neighborOrder === currentOrder ? index + 1 : currentOrder;
-
-    const updated = [...packages];
-    updated[index] = { ...neighbor, display_order: newNeighborOrder };
-    updated[targetIndex] = { ...current, display_order: newCurrentOrder };
-    setPackages(updated);
-
-    const [res1, res2] = await Promise.all([
-      supabase
-        .from("packages")
-        .update({ display_order: newCurrentOrder, updated_at: new Date().toISOString() })
-        .eq("id", current.id),
-      supabase
-        .from("packages")
-        .update({ display_order: newNeighborOrder, updated_at: new Date().toISOString() })
-        .eq("id", neighbor.id),
-    ]);
-
-    if (res1.error || res2.error) {
-      showToast("error", "Failed to save new order.");
-      await fetchPackages();
-    } else {
-      showToast("success", "Package display order updated.");
+  const handleToggleMoveMode = () => {
+    if (tableMissing) {
+      showToast("error", "Run packages_setup.sql in Supabase first to reorder packages.");
+      return;
     }
+    if (!isMoveMode) {
+      setSearchQuery("");
+      setStatusFilter("all");
+      setIsMoveMode(true);
+    } else {
+      setIsMoveMode(false);
+      setDraggedId(null);
+    }
+  };
+
+  const handleDragStart = (e: React.DragEvent<HTMLDivElement>, id: string) => {
+    if (!isMoveMode || tableMissing) return;
+    setDraggedId(id);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", id);
+  };
+
+  const handleDragEnterCard = (targetId: string) => {
+    if (!isMoveMode || !draggedId || draggedId === targetId) return;
+    setPackages((prev) => {
+      const fromIndex = prev.findIndex((p) => p.id === draggedId);
+      const toIndex = prev.findIndex((p) => p.id === targetId);
+      if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      const reindexed = next.map((item, idx) => ({ ...item, display_order: idx + 1 }));
+      packagesRef.current = reindexed;
+      return reindexed;
+    });
+  };
+
+  const persistCurrentOrder = async (orderedPackages: AdminPackage[]) => {
+    if (tableMissing) return;
+    setIsSavingOrder(true);
+    try {
+      const now = new Date().toISOString();
+      const results = await Promise.all(
+        orderedPackages.map((pkg, idx) =>
+          supabase
+            .from("packages")
+            .update({ display_order: idx + 1, updated_at: now })
+            .eq("id", pkg.id)
+        )
+      );
+      const failed = results.find((r) => r.error);
+      if (failed?.error) {
+        throw new Error(failed.error.message);
+      }
+      showToast("success", "Package order saved and synced to the website!");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to save new order.";
+      showToast("error", message);
+      await fetchPackages();
+    } finally {
+      setIsSavingOrder(false);
+    }
+  };
+
+  const handleDragEnd = () => {
+    if (!isMoveMode || !draggedId) return;
+    setDraggedId(null);
+    void persistCurrentOrder(packagesRef.current);
   };
 
   const handleConfirmDelete = async () => {
@@ -359,6 +401,19 @@ export default function PackagesPage() {
           </button>
 
           <button
+            onClick={handleToggleMoveMode}
+            disabled={tableMissing || packages.length < 2}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border transition disabled:opacity-40 ${
+              isMoveMode
+                ? "bg-emerald-500 hover:bg-emerald-400 text-black border-emerald-400 shadow-lg shadow-emerald-500/20"
+                : "bg-white/5 hover:bg-white/10 text-slate-200 border-white/10"
+            }`}
+          >
+            {isMoveMode ? <Check className="w-4 h-4" /> : <Move className="w-4 h-4 text-[#d4af37]" />}
+            <span>{isMoveMode ? "Done Moving" : "Move Cards"}</span>
+          </button>
+
+          <button
             onClick={handleOpenCreate}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#d4af37] hover:bg-[#c49f28] text-black font-bold text-sm transition shadow-lg shadow-[#d4af37]/20"
           >
@@ -433,35 +488,72 @@ export default function PackagesPage() {
         </div>
       </div>
 
-      {/* Search & Filter */}
-      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-[#111827] border border-white/5 rounded-2xl p-4">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search packages by title, duration, or description..."
-            className="w-full pl-10 pr-4 py-2 rounded-xl bg-[#0a0f1a] border border-white/10 text-white text-sm placeholder-slate-500 focus:border-[#d4af37] focus:outline-none"
-          />
-        </div>
-
-        <div className="flex items-center gap-1.5 bg-[#0a0f1a] p-1 rounded-xl border border-white/5">
-          {(["all", "active", "hidden"] as const).map((tab) => (
+      {/* Move Mode Instruction Banner */}
+      {isMoveMode && (
+        <div className="bg-[#d4af37]/10 border border-[#d4af37]/40 rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-[#d4af37]/20 text-[#d4af37] shrink-0">
+              <Move className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-white">
+                Move Mode Active — Drag any card freely across rows or columns
+              </p>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Drop a card into its new position and the order updates live on the website automatically.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {isSavingOrder && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#d4af37] font-medium">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Saving order...
+              </span>
+            )}
             <button
-              key={tab}
-              onClick={() => setStatusFilter(tab)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold capitalize transition ${
-                statusFilter === tab
-                  ? "bg-[#d4af37] text-black"
-                  : "text-slate-400 hover:text-white"
-              }`}
+              type="button"
+              onClick={handleToggleMoveMode}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-[#c49f28] text-black text-xs font-bold transition"
             >
-              {tab === "all" ? "All" : tab === "active" ? "Published" : "Hidden"}
+              <Check className="w-3.5 h-3.5" />
+              <span>Done Moving</span>
             </button>
-          ))}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Search & Filter */}
+      {!isMoveMode && (
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-[#111827] border border-white/5 rounded-2xl p-4">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search packages by title, duration, or description..."
+              className="w-full pl-10 pr-4 py-2 rounded-xl bg-[#0a0f1a] border border-white/10 text-white text-sm placeholder-slate-500 focus:border-[#d4af37] focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-[#0a0f1a] p-1 rounded-xl border border-white/5">
+            {(["all", "active", "hidden"] as const).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setStatusFilter(tab)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold capitalize transition ${
+                  statusFilter === tab
+                    ? "bg-[#d4af37] text-black"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {tab === "all" ? "All" : tab === "active" ? "Published" : "Hidden"}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Packages List */}
       {loading ? (
@@ -505,13 +597,29 @@ export default function PackagesPage() {
           {filteredPackages.map((pkg) => {
             const fullIndex = packages.findIndex((p) => p.id === pkg.id);
             const coverImg = pkg.images?.[0] ? resolvePreviewImageUrl(pkg.images[0]) : "";
-            const isDefaultFiltered = !searchQuery.trim() && statusFilter === "all";
+            const isBeingDragged = draggedId === pkg.id;
 
             return (
               <div
                 key={pkg.id}
-                className={`bg-[#111827] border rounded-2xl overflow-hidden flex flex-col transition-all ${
-                  pkg.is_active
+                draggable={isMoveMode && !tableMissing}
+                onDragStart={(e) => handleDragStart(e, pkg.id)}
+                onDragEnter={() => handleDragEnterCard(pkg.id)}
+                onDragOver={(e) => {
+                  if (isMoveMode) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  if (isMoveMode) {
+                    e.preventDefault();
+                  }
+                }}
+                onDragEnd={handleDragEnd}
+                className={`bg-[#111827] border rounded-2xl overflow-hidden flex flex-col transition-all select-none ${
+                  isMoveMode
+                    ? isBeingDragged
+                      ? "border-[#d4af37] ring-2 ring-[#d4af37]/50 opacity-50 scale-[0.98] cursor-grabbing"
+                      : "border-[#d4af37]/40 hover:border-[#d4af37] hover:shadow-[0_0_25px_-5px_rgba(212,175,55,0.25)] cursor-grab"
+                    : pkg.is_active
                     ? "border-white/10 hover:border-[#d4af37]/40"
                     : "border-white/5 opacity-75"
                 }`}
@@ -522,7 +630,8 @@ export default function PackagesPage() {
                     <img
                       src={coverImg}
                       alt={pkg.title}
-                      className="w-full h-full object-cover"
+                      draggable={false}
+                      className="w-full h-full object-cover pointer-events-none"
                       onError={(e) => {
                         (e.currentTarget as HTMLImageElement).style.display = "none";
                       }}
@@ -537,19 +646,27 @@ export default function PackagesPage() {
 
                   {/* Order & Status badges */}
                   <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10 text-xs font-bold text-[#d4af37]">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/10 text-xs font-bold text-[#d4af37]">
+                      {isMoveMode && <GripVertical className="w-3.5 h-3.5" />}
                       #{fullIndex + 1}
                     </span>
 
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold backdrop-blur-md border ${
-                        pkg.is_active
-                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-                          : "bg-slate-800/80 text-slate-300 border-white/10"
-                      }`}
-                    >
-                      {pkg.is_active ? "Published" : "Hidden"}
-                    </span>
+                    {isMoveMode ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#d4af37] text-black text-[11px] font-bold shadow">
+                        <Move className="w-3 h-3" />
+                        Drag to Move
+                      </span>
+                    ) : (
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold backdrop-blur-md border ${
+                          pkg.is_active
+                            ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                            : "bg-slate-800/80 text-slate-300 border-white/10"
+                        }`}
+                      >
+                        {pkg.is_active ? "Published" : "Hidden"}
+                      </span>
+                    )}
                   </div>
 
                   {/* Photo count */}
@@ -588,65 +705,55 @@ export default function PackagesPage() {
                   </div>
 
                   {/* Action Bar */}
-                  <div className="mt-auto pt-4 border-t border-white/5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1">
-                      {isDefaultFiltered && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleMoveOrder(fullIndex, -1)}
-                            disabled={tableMissing || fullIndex <= 0}
-                            title="Move Earlier"
-                            className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 disabled:opacity-30 transition"
-                          >
-                            <ArrowUp className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleMoveOrder(fullIndex, 1)}
-                            disabled={tableMissing || fullIndex >= packages.length - 1}
-                            title="Move Later"
-                            className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 disabled:opacity-30 transition"
-                          >
-                            <ArrowDown className="w-4 h-4" />
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleToggleActive(pkg)}
-                        disabled={tableMissing}
-                        title={pkg.is_active ? "Hide from website" : "Publish to website"}
-                        className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 disabled:opacity-30 transition"
-                      >
-                        {pkg.is_active ? (
-                          <EyeOff className="w-4 h-4 text-amber-300" />
-                        ) : (
-                          <Eye className="w-4 h-4 text-emerald-400" />
-                        )}
-                      </button>
-                    </div>
+                  {!isMoveMode && (
+                    <div className="mt-auto pt-4 border-t border-white/5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleToggleMoveMode}
+                          disabled={tableMissing || packages.length < 2}
+                          title="Enter Move Mode to drag cards freely"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-medium disabled:opacity-30 transition"
+                        >
+                          <Move className="w-3.5 h-3.5 text-[#d4af37]" />
+                          <span>Move</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(pkg)}
+                          disabled={tableMissing}
+                          title={pkg.is_active ? "Hide from website" : "Publish to website"}
+                          className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 disabled:opacity-30 transition"
+                        >
+                          {pkg.is_active ? (
+                            <EyeOff className="w-4 h-4 text-amber-300" />
+                          ) : (
+                            <Eye className="w-4 h-4 text-emerald-400" />
+                          )}
+                        </button>
+                      </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDeletingPackage(pkg)}
-                        disabled={tableMissing}
-                        title="Delete Package"
-                        className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 disabled:opacity-30 transition"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(pkg)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-[#c49f28] text-black text-xs font-bold transition"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Edit</span>
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDeletingPackage(pkg)}
+                          disabled={tableMissing}
+                          title="Delete Package"
+                          className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 disabled:opacity-30 transition"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(pkg)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-[#c49f28] text-black text-xs font-bold transition"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
             );

@@ -63,6 +63,34 @@ CREATE POLICY "Public delete package-images"
 ON storage.objects FOR DELETE
 USING (bucket_id = 'package-images');
 
+-- 2b. Site Settings table for Package Grid Pattern (2 / 3 / 4 columns)
+CREATE TABLE IF NOT EXISTS public.site_settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.site_settings DISABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'site_settings'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.site_settings;
+  END IF;
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END $$;
+
+INSERT INTO public.site_settings (key, value)
+VALUES ('packages_layout', '{"columns": 3}'::jsonb)
+ON CONFLICT (key) DO NOTHING;
+
 -- 3. Seed the 10 initial Signature Packages (only if table is empty)
 INSERT INTO public.packages (display_order, title, duration, description, images, includes, ideal_for, itinerary, is_active)
 SELECT * FROM (

@@ -2,28 +2,51 @@
 
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { fetchPackages } from '@/lib/packages';
+import {
+  fetchPackages,
+  fetchPackagesGridColumns,
+  PackageGridColumns,
+} from '@/lib/packages';
 import { TravelPackage } from './PackageData';
 import PackageCard from './PackageCard';
 
 interface JourneysGridProps {
   initialPackages: TravelPackage[];
+  initialColumns?: PackageGridColumns;
 }
 
-export default function JourneysGrid({ initialPackages }: JourneysGridProps) {
+const GRID_CLASS_BY_COLUMNS: Record<PackageGridColumns, string> = {
+  2: 'grid grid-cols-1 md:grid-cols-2 gap-8 items-start',
+  3: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 items-start',
+  4: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 items-start',
+};
+
+export default function JourneysGrid({
+  initialPackages,
+  initialColumns = 3,
+}: JourneysGridProps) {
   const [packages, setPackages] = useState<TravelPackage[]>(initialPackages);
+  const [columns, setColumns] = useState<PackageGridColumns>(initialColumns);
 
   useEffect(() => {
     setPackages(initialPackages);
   }, [initialPackages]);
 
   useEffect(() => {
+    setColumns(initialColumns);
+  }, [initialColumns]);
+
+  useEffect(() => {
     let active = true;
 
     const refresh = async () => {
-      const latest = await fetchPackages();
+      const [latestPackages, latestColumns] = await Promise.all([
+        fetchPackages(),
+        fetchPackagesGridColumns(),
+      ]);
       if (active) {
-        setPackages(latest);
+        setPackages(latestPackages);
+        setColumns(latestColumns);
       }
     };
 
@@ -35,7 +58,18 @@ export default function JourneysGrid({ initialPackages }: JourneysGridProps) {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'packages' },
         () => {
-          refresh();
+          fetchPackages().then((latest) => {
+            if (active) setPackages(latest);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'site_settings', filter: 'key=eq.packages_layout' },
+        () => {
+          fetchPackagesGridColumns().then((cols) => {
+            if (active) setColumns(cols);
+          });
         }
       )
       .subscribe();
@@ -59,7 +93,7 @@ export default function JourneysGrid({ initialPackages }: JourneysGridProps) {
 
   return (
     <section className="mb-24">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 items-start">
+      <div className={GRID_CLASS_BY_COLUMNS[columns] || GRID_CLASS_BY_COLUMNS[3]}>
         {packages.map((pkg, idx) => (
           <PackageCard key={pkg.id} pkg={pkg} index={idx} />
         ))}

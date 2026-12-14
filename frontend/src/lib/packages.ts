@@ -53,3 +53,27 @@ export async function fetchPackages(): Promise<TravelPackage[]> {
     return PACKAGES;
   }
 }
+
+export type PackageGridColumns = 2 | 3 | 4;
+
+export async function fetchPackagesGridColumns(): Promise<PackageGridColumns> {
+  try {
+    const { data, error } = await supabase
+      .from('site_settings')
+      .select('value')
+      .eq('key', 'packages_layout')
+      .maybeSingle();
+
+    if (error || !data?.value) {
+      return 3;
+    }
+
+    const cols = Number((data.value as { columns?: unknown })?.columns);
+    if (cols === 2 || cols === 3 || cols === 4) {
+      return cols;
+    }
+    return 3;
+  } catch {
+    return 3;
+  }
+}

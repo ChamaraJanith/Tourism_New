@@ -24,6 +24,7 @@ import {
   Move,
   GripVertical,
   Check,
+  LayoutGrid,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import PackageEditorModal, { PackageFormPayload } from "./PackageEditorModal";
@@ -31,16 +32,35 @@ import {
   AdminPackage,
   DEFAULT_SEED_PACKAGES,
   PACKAGES_SQL_SETUP,
+  PackageGridColumns,
+  SITE_SETTINGS_SQL_SETUP,
   resolvePreviewImageUrl,
 } from "./packageTypes";
+
+const ADMIN_GRID_CLASSES: Record<PackageGridColumns, string> = {
+  2: "grid grid-cols-1 md:grid-cols-2 gap-6",
+  3: "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6",
+  4: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5",
+};
+
+const PATTERN_OPTIONS: { cols: PackageGridColumns; label: string; sub: string }[] = [
+  { cols: 2, label: "2 Columns", sub: "2 per row" },
+  { cols: 3, label: "3 Columns", sub: "3×N (Default)" },
+  { cols: 4, label: "4 Columns", sub: "4×N Grid" },
+];
 
 export default function PackagesPage() {
   const [packages, setPackages] = useState<AdminPackage[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [tableMissing, setTableMissing] = useState(false);
+  const [settingsTableMissing, setSettingsTableMissing] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [copiedLayoutSql, setCopiedLayoutSql] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
+
+  const [gridColumns, setGridColumns] = useState<PackageGridColumns>(3);
+  const [isSavingLayout, setIsSavingLayout] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "hidden">("all");
@@ -69,15 +89,47 @@ export default function PackagesPage() {
     }, 4000);
   }, []);
 
+  const fetchLayoutSettings = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from("site_settings")
+        .select("value")
+        .eq("key", "packages_layout")
+        .maybeSingle();
+
+      if (error) {
+        if (
+          error.message.includes("does not exist") ||
+          error.code === "42P01" ||
+          error.message.includes("schema cache")
+        ) {
+          setSettingsTableMissing(true);
+        }
+        return;
+      }
+
+      setSettingsTableMissing(false);
+      const cols = Number((data?.value as { columns?: unknown } | null)?.columns);
+      if (cols === 2 || cols === 3 || cols === 4) {
+        setGridColumns(cols);
+      }
+    } catch {
+      // Keep default 3 columns if settings table not ready
+    }
+  }, []);
+
   const fetchPackages = useCallback(
     async (isManual = false) => {
       if (isManual) setIsRefreshing(true);
       try {
-        const { data, error } = await supabase
-          .from("packages")
-          .select("*")
-          .order("display_order", { ascending: true })
-          .order("created_at", { ascending: true });
+        const [{ data, error }] = await Promise.all([
+          supabase
+            .from("packages")
+            .select("*")
+            .order("display_order", { ascending: true })
+            .order("created_at", { ascending: true }),
+          fetchLayoutSettings(),
+        ]);
 
         if (error) {
           if (
@@ -107,7 +159,7 @@ export default function PackagesPage() {
         setIsRefreshing(false);
       }
     },
-    [showToast]
+    [fetchLayoutSettings, showToast]
   );
 
   useEffect(() => {
@@ -128,18 +180,75 @@ export default function PackagesPage() {
           void fetchPackages();
         }
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "site_settings", filter: "key=eq.packages_layout" },
+        () => {
+          void fetchLayoutSettings();
+        }
+      )
       .subscribe();
 
     return () => {
       active = false;
       supabase.removeChannel(channel);
     };
-  }, [fetchPackages]);
+  }, [fetchLayoutSettings, fetchPackages]);
 
   const handleCopySql = () => {
     navigator.clipboard.writeText(PACKAGES_SQL_SETUP);
     setCopiedSql(true);
     setTimeout(() => setCopiedSql(false), 3000);
+  };
+
+  const handleCopyLayoutSql = () => {
+    navigator.clipboard.writeText(SITE_SETTINGS_SQL_SETUP);
+    setCopiedLayoutSql(true);
+    setTimeout(() => setCopiedLayoutSql(false), 3000);
+  };
+
+  const handleChangeGridPattern = async (cols: PackageGridColumns) => {
+    setGridColumns(cols);
+
+    if (tableMissing || settingsTableMissing) {
+      showToast(
+        "success",
+        `Preview updated to ${cols} columns per row. Run the layout SQL in Supabase to sync it to the live website.`
+      );
+      return;
+    }
+
+    setIsSavingLayout(true);
+    try {
+      const { error } = await supabase.from("site_settings").upsert(
+        {
+          key: "packages_layout",
+          value: { columns: cols },
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "key" }
+      );
+
+      if (error) {
+        if (
+          error.message.includes("does not exist") ||
+          error.code === "42P01" ||
+          error.message.includes("schema cache")
+        ) {
+          setSettingsTableMissing(true);
+          showToast("error", "Run the Layout SQL snippet in Supabase to save the pattern to the website.");
+          return;
+        }
+        throw error;
+      }
+
+      showToast("success", `Card pattern changed to ${cols} columns per row on Admin & Website!`);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to save grid layout.";
+      showToast("error", message);
+    } finally {
+      setIsSavingLayout(false);
+    }
   };
 
   const handleSeedDefaults = async () => {
@@ -449,6 +558,30 @@ export default function PackagesPage() {
         </div>
       )}
 
+      {/* Layout Settings SQL Banner (shown only if packages exists, but site_settings isn't created yet) */}
+      {!tableMissing && settingsTableMissing && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-amber-200 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <LayoutGrid className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <h4 className="font-semibold text-amber-300 text-sm">
+                One-Time SQL Update for Card Grid Pattern Sync
+              </h4>
+              <p className="text-xs text-amber-200/80 mt-0.5">
+                To save the 2×N / 3×N / 4×N card pattern to the main website, run the updated <code className="bg-black/30 px-1.5 py-0.5 rounded text-amber-300">site_settings</code> SQL once in Supabase SQL Editor, then click Refresh.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={handleCopyLayoutSql}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-semibold shrink-0 transition"
+          >
+            {copiedLayoutSql ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+            <span>{copiedLayoutSql ? "Copied Layout SQL!" : "Copy Layout SQL"}</span>
+          </button>
+        </div>
+      )}
+
       {/* Stats Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-[#111827] border border-white/5 rounded-2xl p-5">
@@ -523,9 +656,9 @@ export default function PackagesPage() {
         </div>
       )}
 
-      {/* Search & Filter */}
-      {!isMoveMode && (
-        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-[#111827] border border-white/5 rounded-2xl p-4">
+      {/* Search, Filter & Card Grid Pattern Selector */}
+      <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between bg-[#111827] border border-white/5 rounded-2xl p-4">
+        {!isMoveMode ? (
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -536,24 +669,58 @@ export default function PackagesPage() {
               className="w-full pl-10 pr-4 py-2 rounded-xl bg-[#0a0f1a] border border-white/10 text-white text-sm placeholder-slate-500 focus:border-[#d4af37] focus:outline-none"
             />
           </div>
+        ) : (
+          <div className="flex items-center gap-2 text-xs text-slate-300 px-1">
+            <LayoutGrid className="w-4 h-4 text-[#d4af37]" />
+            <span>Choose a grid pattern below to preview &amp; align cards row-wise and column-wise:</span>
+          </div>
+        )}
 
-          <div className="flex items-center gap-1.5 bg-[#0a0f1a] p-1 rounded-xl border border-white/5">
-            {(["all", "active", "hidden"] as const).map((tab) => (
+        <div className="flex flex-wrap items-center gap-3 justify-between lg:justify-end">
+          {/* Card Pattern Selector (2xN / 3xN / 4xN) */}
+          <div className="flex items-center gap-1.5 bg-[#0a0f1a] p-1 rounded-xl border border-white/10">
+            <span className="inline-flex items-center gap-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <LayoutGrid className="w-3.5 h-3.5 text-[#d4af37]" />
+              Pattern
+            </span>
+            {PATTERN_OPTIONS.map((opt) => (
               <button
-                key={tab}
-                onClick={() => setStatusFilter(tab)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold capitalize transition ${
-                  statusFilter === tab
-                    ? "bg-[#d4af37] text-black"
-                    : "text-slate-400 hover:text-white"
+                key={opt.cols}
+                type="button"
+                disabled={isSavingLayout}
+                onClick={() => handleChangeGridPattern(opt.cols)}
+                title={`${opt.label} (${opt.sub})`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
+                  gridColumns === opt.cols
+                    ? "bg-[#d4af37] text-black shadow"
+                    : "text-slate-400 hover:text-white hover:bg-white/5"
                 }`}
               >
-                {tab === "all" ? "All" : tab === "active" ? "Published" : "Hidden"}
+                <span>{opt.cols}×</span>
+                <span className="hidden sm:inline text-[11px] opacity-80">({opt.sub.split(" ")[0]} per row)</span>
               </button>
             ))}
           </div>
+
+          {!isMoveMode && (
+            <div className="flex items-center gap-1.5 bg-[#0a0f1a] p-1 rounded-xl border border-white/5">
+              {(["all", "active", "hidden"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setStatusFilter(tab)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold capitalize transition ${
+                    statusFilter === tab
+                      ? "bg-[#d4af37] text-black"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {tab === "all" ? "All" : tab === "active" ? "Published" : "Hidden"}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* Packages List */}
       {loading ? (
@@ -593,7 +760,7 @@ export default function PackagesPage() {
           No packages match your current search or filter.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+        <div className={ADMIN_GRID_CLASSES[gridColumns]}>
           {filteredPackages.map((pkg) => {
             const fullIndex = packages.findIndex((p) => p.id === pkg.id);
             const coverImg = pkg.images?.[0] ? resolvePreviewImageUrl(pkg.images[0]) : "";

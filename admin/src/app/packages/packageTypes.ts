@@ -1,3 +1,5 @@
+export type PackageGridColumns = 2 | 3 | 4;
+
 export interface PackageItineraryItem {
   day: string;
   title: string;
@@ -59,7 +61,54 @@ CREATE POLICY "Public insert package-images" ON storage.objects FOR INSERT WITH 
 DROP POLICY IF EXISTS "Public update package-images" ON storage.objects;
 CREATE POLICY "Public update package-images" ON storage.objects FOR UPDATE USING (bucket_id = 'package-images');
 DROP POLICY IF EXISTS "Public delete package-images" ON storage.objects;
-CREATE POLICY "Public delete package-images" ON storage.objects FOR DELETE USING (bucket_id = 'package-images');`;
+CREATE POLICY "Public delete package-images" ON storage.objects FOR DELETE USING (bucket_id = 'package-images');
+
+CREATE TABLE IF NOT EXISTS public.site_settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.site_settings DISABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'site_settings'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.site_settings;
+  END IF;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+INSERT INTO public.site_settings (key, value)
+VALUES ('packages_layout', '{"columns": 3}'::jsonb)
+ON CONFLICT (key) DO NOTHING;`;
+
+export const SITE_SETTINGS_SQL_SETUP = `-- Run this in Supabase SQL Editor to sync Card Grid Pattern (2 / 3 / 4 columns) to the main website:
+CREATE TABLE IF NOT EXISTS public.site_settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.site_settings DISABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'site_settings'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.site_settings;
+  END IF;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+INSERT INTO public.site_settings (key, value)
+VALUES ('packages_layout', '{"columns": 3}'::jsonb)
+ON CONFLICT (key) DO NOTHING;`;
 
 export const DEFAULT_SEED_PACKAGES: Omit<AdminPackage, "id" | "created_at" | "updated_at">[] = [
   {

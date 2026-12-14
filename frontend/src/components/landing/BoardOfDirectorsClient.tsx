@@ -7,6 +7,7 @@ import {
   BoardMemberItem,
   BodLayoutConfig,
   fetchBoardMembersAndLayouts,
+  getBodImageStyle,
   splitBodIntoRows,
 } from "@/lib/bod";
 
@@ -33,6 +34,8 @@ function MemberCard({
   member: BoardMemberItem;
   widthClass: string;
 }) {
+  const photoStyle = getBodImageStyle(member.imageFocus);
+
   return (
     <article
       className={`
@@ -50,6 +53,7 @@ function MemberCard({
             <img
               src={member.image}
               alt={member.name}
+              style={photoStyle}
               className="h-full w-full object-cover"
             />
           ) : (
@@ -103,6 +107,7 @@ function MemberCard({
             <img
               src={member.image}
               alt={member.name}
+              style={photoStyle}
               className="h-full w-full object-cover"
             />
           ) : (

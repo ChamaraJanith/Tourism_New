@@ -29,6 +29,7 @@ import { supabase } from "@/lib/supabase";
 import BodEditorModal, { BodFormPayload } from "./BodEditorModal";
 import {
   AdminBoardMember,
+  BOD_IMAGE_FOCUS_SQL,
   BOD_SQL_SETUP,
   BodCategory,
   BodGridColumns,
@@ -36,6 +37,7 @@ import {
   DEFAULT_BOD_LAYOUT,
   DEFAULT_SEED_BOARD_MEMBERS,
   bodLayoutSettingsKey,
+  getBodImageStyle,
   normalizeBodLayout,
   parseBodCustomPatternInput,
   resolvePreviewImageUrl,
@@ -71,7 +73,9 @@ export default function ManageBodPage() {
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [tableMissing, setTableMissing] = useState(false);
+  const [focusColumnMissing, setFocusColumnMissing] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [copiedFocusSql, setCopiedFocusSql] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
 
   const [layouts, setLayouts] = useState<Record<BodCategory, BodLayoutConfig>>(DEFAULT_BOD_LAYOUT);
@@ -159,7 +163,13 @@ export default function ManageBodPage() {
           }
         } else if (data) {
           setTableMissing(false);
-          setMembers(data as AdminBoardMember[]);
+          const rows = data as AdminBoardMember[];
+          setMembers(rows);
+          if (rows.length > 0 && !("image_focus" in rows[0])) {
+            setFocusColumnMissing(true);
+          } else {
+            setFocusColumnMissing(false);
+          }
         }
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Failed to connect to database.";
@@ -236,6 +246,12 @@ export default function ManageBodPage() {
     setTimeout(() => setCopiedSql(false), 3000);
   };
 
+  const handleCopyFocusSql = () => {
+    navigator.clipboard.writeText(BOD_IMAGE_FOCUS_SQL);
+    setCopiedFocusSql(true);
+    setTimeout(() => setCopiedFocusSql(false), 3000);
+  };
+
   const handleSeedDefaults = async () => {
     if (tableMissing) {
       showToast("error", "Please run bod_setup.sql in Supabase SQL Editor first.");
@@ -285,8 +301,29 @@ export default function ManageBodPage() {
         })
         .eq("id", editingMember.id);
 
-      if (error) throw new Error(error.message);
-      showToast("success", `"${payload.name}" updated and synced to the website.`);
+      if (error) {
+        if (error.message.includes("image_focus")) {
+          setFocusColumnMissing(true);
+          const { image_focus: _ignored, ...withoutFocus } = payload;
+          void _ignored;
+          const fallbackRes = await supabase
+            .from("board_members")
+            .update({
+              ...withoutFocus,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", editingMember.id);
+          if (fallbackRes.error) throw new Error(fallbackRes.error.message);
+          showToast(
+            "error",
+            "Saved member details, but run the Image Framing SQL banner above to save headroom/zoom adjustments."
+          );
+        } else {
+          throw new Error(error.message);
+        }
+      } else {
+        showToast("success", `"${payload.name}" updated and synced to the website.`);
+      }
     } else {
       const targetOrder =
         members
@@ -300,8 +337,28 @@ export default function ManageBodPage() {
         },
       ]);
 
-      if (error) throw new Error(error.message);
-      showToast("success", `"${payload.name}" added and published!`);
+      if (error) {
+        if (error.message.includes("image_focus")) {
+          setFocusColumnMissing(true);
+          const { image_focus: _ignored, ...withoutFocus } = payload;
+          void _ignored;
+          const fallbackRes = await supabase.from("board_members").insert([
+            {
+              ...withoutFocus,
+              display_order: targetOrder,
+            },
+          ]);
+          if (fallbackRes.error) throw new Error(fallbackRes.error.message);
+          showToast(
+            "error",
+            "Added member, but run the Image Framing SQL banner above to save headroom/zoom adjustments."
+          );
+        } else {
+          throw new Error(error.message);
+        }
+      } else {
+        showToast("success", `"${payload.name}" added and published!`);
+      }
       setActiveCategory(payload.category);
     }
 
@@ -545,7 +602,8 @@ export default function ManageBodPage() {
               src={photoUrl}
               alt={member.name}
               draggable={false}
-              className="w-full h-full object-cover object-top pointer-events-none"
+              style={getBodImageStyle(member.image_focus)}
+              className="w-full h-full object-cover pointer-events-none"
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).style.display = "none";
               }}
@@ -758,6 +816,30 @@ export default function ManageBodPage() {
           >
             {copiedSql ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
             <span>{copiedSql ? "Copied SQL!" : "Copy SQL Setup Script"}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Image Framing Column SQL Banner (only if board_members existed before image_focus was added) */}
+      {!tableMissing && focusColumnMissing && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-amber-200 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <h4 className="font-semibold text-amber-300 text-sm">
+                One-Time SQL Update for Portrait Framing / Headroom Controls
+              </h4>
+              <p className="text-xs text-amber-200/80 mt-0.5">
+                Run this 1-line SQL once in your Supabase SQL Editor to save custom portrait headroom, position, and zoom adjustments.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={handleCopyFocusSql}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-semibold shrink-0 transition"
+          >
+            {copiedFocusSql ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+            <span>{copiedFocusSql ? "Copied SQL!" : "Copy Image Framing SQL"}</span>
           </button>
         </div>
       )}

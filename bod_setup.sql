@@ -13,11 +13,16 @@ CREATE TABLE IF NOT EXISTS public.board_members (
   role TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
   image TEXT NOT NULL DEFAULT '',
+  image_focus JSONB NOT NULL DEFAULT '{"x": 50, "y": 50, "zoom": 1}'::jsonb,
   linkedin TEXT NOT NULL DEFAULT '',
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Ensure image_focus column exists if table was created earlier
+ALTER TABLE public.board_members
+ADD COLUMN IF NOT EXISTS image_focus JSONB NOT NULL DEFAULT '{"x": 50, "y": 50, "zoom": 1}'::jsonb;
 
 -- Disable RLS so frontend and admin can read/write smoothly (consistent with users, testimonials & packages)
 ALTER TABLE public.board_members DISABLE ROW LEVEL SECURITY;

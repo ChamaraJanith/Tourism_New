@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 export type BodCategory = "director" | "representative";
 export type BodGridColumns = 2 | 3 | 4 | 5;
 
@@ -5,6 +7,42 @@ export interface BodLayoutConfig {
   mode: "uniform" | "custom";
   columns: BodGridColumns;
   customRows: number[];
+}
+
+export interface BodImageFocus {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export const DEFAULT_BOD_IMAGE_FOCUS: BodImageFocus = {
+  x: 50,
+  y: 50,
+  zoom: 1,
+};
+
+export function normalizeBodImageFocus(raw: unknown): BodImageFocus {
+  if (!raw || typeof raw !== "object") {
+    return DEFAULT_BOD_IMAGE_FOCUS;
+  }
+  const obj = raw as { x?: unknown; y?: unknown; zoom?: unknown };
+  const x = Number(obj.x);
+  const y = Number(obj.y);
+  const zoom = Number(obj.zoom);
+  return {
+    x: Number.isFinite(x) ? Math.min(100, Math.max(0, x)) : 50,
+    y: Number.isFinite(y) ? Math.min(100, Math.max(0, y)) : 50,
+    zoom: Number.isFinite(zoom) ? Math.min(2.5, Math.max(1, zoom)) : 1,
+  };
+}
+
+export function getBodImageStyle(focus?: BodImageFocus | null): CSSProperties {
+  const f = normalizeBodImageFocus(focus);
+  return {
+    objectPosition: `${f.x}% ${f.y}%`,
+    transform: f.zoom > 1 ? `scale(${f.zoom})` : undefined,
+    transformOrigin: `${f.x}% ${f.y}%`,
+  };
 }
 
 export interface AdminBoardMember {
@@ -16,6 +54,7 @@ export interface AdminBoardMember {
   role: string;
   description: string;
   image: string;
+  image_focus?: BodImageFocus | null;
   linkedin: string;
   is_active: boolean;
   created_at?: string;
@@ -123,11 +162,15 @@ CREATE TABLE IF NOT EXISTS public.board_members (
   role TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
   image TEXT NOT NULL DEFAULT '',
+  image_focus JSONB NOT NULL DEFAULT '{"x": 50, "y": 50, "zoom": 1}'::jsonb,
   linkedin TEXT NOT NULL DEFAULT '',
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+ALTER TABLE public.board_members
+ADD COLUMN IF NOT EXISTS image_focus JSONB NOT NULL DEFAULT '{"x": 50, "y": 50, "zoom": 1}'::jsonb;
 
 ALTER TABLE public.board_members DISABLE ROW LEVEL SECURITY;
 
@@ -168,6 +211,10 @@ VALUES
   ('bod_layout', '{"mode": "uniform", "columns": 5, "customRows": [4, 5]}'::jsonb),
   ('reps_layout', '{"mode": "uniform", "columns": 5, "customRows": [3, 2]}'::jsonb)
 ON CONFLICT (key) DO NOTHING;`;
+
+export const BOD_IMAGE_FOCUS_SQL = `-- Run this once in Supabase SQL Editor to save image framing/crop adjustments:
+ALTER TABLE public.board_members
+ADD COLUMN IF NOT EXISTS image_focus JSONB NOT NULL DEFAULT '{"x": 50, "y": 50, "zoom": 1}'::jsonb;`;
 
 export const DEFAULT_SEED_BOARD_MEMBERS: Omit<
   AdminBoardMember,

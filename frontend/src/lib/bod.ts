@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
   AdvisoryMember,
@@ -7,6 +8,42 @@ import {
 
 export type BodCategory = 'director' | 'representative';
 export type BodGridColumns = 2 | 3 | 4 | 5;
+
+export interface BodImageFocus {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export const DEFAULT_BOD_IMAGE_FOCUS: BodImageFocus = {
+  x: 50,
+  y: 50,
+  zoom: 1,
+};
+
+export function normalizeBodImageFocus(raw: unknown): BodImageFocus {
+  if (!raw || typeof raw !== 'object') {
+    return DEFAULT_BOD_IMAGE_FOCUS;
+  }
+  const obj = raw as { x?: unknown; y?: unknown; zoom?: unknown };
+  const x = Number(obj.x);
+  const y = Number(obj.y);
+  const zoom = Number(obj.zoom);
+  return {
+    x: Number.isFinite(x) ? Math.min(100, Math.max(0, x)) : 50,
+    y: Number.isFinite(y) ? Math.min(100, Math.max(0, y)) : 50,
+    zoom: Number.isFinite(zoom) ? Math.min(2.5, Math.max(1, zoom)) : 1,
+  };
+}
+
+export function getBodImageStyle(focus?: BodImageFocus | null): CSSProperties {
+  const f = normalizeBodImageFocus(focus);
+  return {
+    objectPosition: `${f.x}% ${f.y}%`,
+    transform: f.zoom > 1 ? `scale(${f.zoom})` : undefined,
+    transformOrigin: `${f.x}% ${f.y}%`,
+  };
+}
 
 export interface BodLayoutConfig {
   mode: 'uniform' | 'custom';
@@ -18,6 +55,7 @@ export interface BoardMemberItem extends AdvisoryMember {
   id: string;
   category: BodCategory;
   displayOrder: number;
+  imageFocus?: BodImageFocus;
 }
 
 export const DEFAULT_BOD_LAYOUTS: Record<BodCategory, BodLayoutConfig> = {
@@ -42,6 +80,7 @@ interface SupabaseBoardMemberRow {
   role: string;
   description: string;
   image: string;
+  image_focus?: BodImageFocus | null;
   linkedin: string;
   is_active: boolean;
 }
@@ -147,6 +186,7 @@ export async function fetchBoardMembersAndLayouts(): Promise<{
         role: row.role || '',
         description: row.description || '',
         image: row.image || '',
+        imageFocus: normalizeBodImageFocus(row.image_focus),
         linkedin: row.linkedin || '',
       }));
 

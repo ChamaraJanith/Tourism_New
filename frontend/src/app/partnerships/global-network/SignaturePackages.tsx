@@ -1,10 +1,25 @@
-import React from 'react';
+'use client';
+
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, MapPin, Clock } from 'lucide-react';
 import Link from 'next/link';
-import { PACKAGES } from '../../journeys/PackageData';
+import { PACKAGES, TravelPackage } from '../../journeys/PackageData';
+import { fetchPackages } from '@/lib/packages';
+
 export default function SignaturePackages() {
-  // Only show top 3 packages as a preview on the B2B page
-  const featuredPackages = PACKAGES.slice(0, 3);
+  const [featuredPackages, setFeaturedPackages] = useState<TravelPackage[]>(PACKAGES.slice(0, 3));
+
+  useEffect(() => {
+    let active = true;
+    fetchPackages().then((pkgs) => {
+      if (active) {
+        setFeaturedPackages(pkgs.slice(0, 3));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <section className="py-16 md:py-24">
@@ -34,7 +49,7 @@ export default function SignaturePackages() {
             <div className="relative w-full h-56 overflow-hidden">
               <div className="absolute inset-0 bg-black/20 group-hover:bg-transparent transition-colors duration-500 z-10" />
               <img
-                src={pkg.images[0]}
+                src={pkg.images[0] || '/images/nine_arch_bridge.png'}
                 alt={pkg.title}
                 className="w-full h-full object-cover transform group-hover:scale-110 transition-transform duration-700 ease-in-out"
               />

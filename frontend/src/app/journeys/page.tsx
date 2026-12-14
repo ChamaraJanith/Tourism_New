@@ -1,9 +1,13 @@
 import React from 'react';
-import { PACKAGES } from './PackageData';
-import PackageCard from './PackageCard';
+import { fetchPackages } from '@/lib/packages';
+import JourneysGrid from './JourneysGrid';
 import { Sparkles, Map } from 'lucide-react';
 
-export default function PackagesPage() {
+export const dynamic = 'force-dynamic';
+
+export default async function PackagesPage() {
+  const packages = await fetchPackages();
+
   return (
     <div className="min-h-screen bg-[#070c14] text-white">
       <main className="pt-32 pb-24">
@@ -24,13 +28,7 @@ export default function PackagesPage() {
           </section>
 
           {/* Packages Grid */}
-          <section className="mb-24">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 items-start">
-              {PACKAGES.map((pkg) => (
-                <PackageCard key={pkg.id} pkg={pkg} />
-              ))}
-            </div>
-          </section>
+          <JourneysGrid initialPackages={packages} />
 
           {/* Tailor-Made Journeys & Closing */}
           <section className="relative overflow-hidden rounded-3xl border border-[#d4af37]/20 bg-[#111416] p-10 md:p-16">

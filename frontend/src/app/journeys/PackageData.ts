@@ -5,7 +5,8 @@ export interface PackageItineraryItem {
 }
 
 export interface TravelPackage {
-  id: number;
+  id: number | string;
+  displayOrder?: number;
   title: string;
   duration: string;
   description: string;
@@ -13,6 +14,7 @@ export interface TravelPackage {
   includes: string[];
   idealFor: string;
   itinerary?: PackageItineraryItem[];
+  isActive?: boolean;
 }
 
 export const PACKAGES: TravelPackage[] = [

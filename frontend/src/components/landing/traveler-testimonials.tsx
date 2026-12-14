@@ -19,7 +19,8 @@ import {
 } from "lucide-react";
 import { Reveal } from "./reveal";
 import { supabase } from "@/lib/supabase";
-import { PACKAGES } from "@/app/journeys/PackageData";
+import { PACKAGES, TravelPackage } from "@/app/journeys/PackageData";
+import { fetchPackages } from "@/lib/packages";
 
 export interface TestimonialItem {
   id?: string;
@@ -94,6 +95,7 @@ const COUNTRY_FLAGS: Record<string, string> = {
 };
 
 export function TravelerTestimonials() {
+  const [packages, setPackages] = useState<TravelPackage[]>(PACKAGES);
   const [testimonials, setTestimonials] = useState<TestimonialItem[]>(DEFAULT_TESTIMONIALS);
   const [activeTestimonial, setActiveTestimonial] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
@@ -111,6 +113,15 @@ export function TravelerTestimonials() {
     tag: "Highland Expedition",
     quote: ""
   });
+
+  // Fetch live packages for review tags & dropdown
+  useEffect(() => {
+    fetchPackages().then((pkgs) => {
+      if (pkgs.length > 0) {
+        setPackages(pkgs);
+      }
+    });
+  }, []);
 
   // Fetch approved testimonials from Supabase
   useEffect(() => {
@@ -328,7 +339,7 @@ export function TravelerTestimonials() {
       if (tags.length === 0) tags.push("Exclusive Journey");
 
       // Match background image with selected signature journey if available
-      const matchedPkg = PACKAGES.find((p) => p.title === formData.journey);
+      const matchedPkg = packages.find((p) => p.title === formData.journey);
       const bgImage = matchedPkg?.images?.[0] || "/images/nine_arch_bridge.png";
 
       const payload = {
@@ -367,7 +378,7 @@ export function TravelerTestimonials() {
           country: "United Kingdom",
           role: "Private Client",
           rating: 5,
-          journey: PACKAGES[0]?.title || "The Grand Sri Lanka Discovery",
+          journey: packages[0]?.title || PACKAGES[0]?.title || "The Grand Sri Lanka Discovery",
           tag: "Highland Expedition",
           quote: ""
         });
@@ -628,7 +639,7 @@ export function TravelerTestimonials() {
 
                   <div className="flex flex-wrap items-center gap-2">
                     {item.tags.map((tag, tIdx) => {
-                      const isPackage = PACKAGES.some((p) => p.title.toLowerCase() === tag.toLowerCase());
+                      const isPackage = packages.some((p) => p.title.toLowerCase() === tag.toLowerCase());
                       return (
                         <span 
                           key={tIdx} 
@@ -878,7 +889,7 @@ export function TravelerTestimonials() {
                         className="w-full px-3 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white text-sm focus:border-[#d4af37] focus:outline-none transition"
                       >
                         <option value="" className="bg-[#111416] text-gray-400">None / Bespoke Custom Voyage</option>
-                        {PACKAGES.map((pkg) => (
+                        {packages.map((pkg) => (
                           <option key={pkg.id} value={pkg.title} className="bg-[#111416] text-white">
                             {pkg.title}
                           </option>

@@ -7,9 +7,11 @@ import { TravelPackage } from './PackageData';
 
 interface PackageCardProps {
   pkg: TravelPackage;
+  index?: number;
 }
 
-export default function PackageCard({ pkg }: PackageCardProps) {
+export default function PackageCard({ pkg, index }: PackageCardProps) {
+  const displayNumber = index !== undefined ? index + 1 : (pkg.displayOrder ?? pkg.id);
   const [currentImage, setCurrentImage] = useState(0);
   const [isExpanded, setIsExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<'itinerary' | 'includes'>('itinerary');
@@ -42,6 +44,12 @@ export default function PackageCard({ pkg }: PackageCardProps) {
       setFormDob(user.dob || '');
     }
   }, [user]);
+
+  useEffect(() => {
+    if (currentImage >= pkg.images.length && pkg.images.length > 0) {
+      setCurrentImage(0);
+    }
+  }, [pkg.images.length, currentImage]);
 
   // Auto-slideshow when not hovering
   useEffect(() => {
@@ -116,14 +124,21 @@ export default function PackageCard({ pkg }: PackageCardProps) {
     >
       {/* Slideshow Container */}
       <div className="relative w-full h-64 md:h-72 overflow-hidden bg-[#070c14]">
-        {pkg.images.map((img, idx) => (
-          <img
-            key={idx}
-            src={img}
-            alt={`${pkg.title} - Image ${idx + 1}`}
-            className={`absolute inset-0 w-full h-full object-cover transition-all duration-[1500ms] ease-in-out ${idx === currentImage ? 'opacity-100 scale-100 z-10' : 'opacity-0 scale-110 z-0'}`}
-          />
-        ))}
+        {pkg.images.length > 0 ? (
+          pkg.images.map((img, idx) => (
+            <img
+              key={`${img}-${idx}`}
+              src={img}
+              alt={`${pkg.title} - Image ${idx + 1}`}
+              className={`absolute inset-0 w-full h-full object-cover transition-all duration-[1500ms] ease-in-out ${idx === currentImage ? 'opacity-100 scale-100 z-10' : 'opacity-0 scale-110 z-0'}`}
+            />
+          ))
+        ) : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-[#111416] to-[#070c14] text-[#d4af37]/40">
+            <Compass className="w-10 h-10 mb-2" />
+            <span className="text-[10px] uppercase tracking-widest font-semibold">IHV Signature Journey</span>
+          </div>
+        )}
 
         {/* Gradient Overlay */}
         <div className="absolute inset-0 bg-gradient-to-t from-[#111416] via-transparent to-black/30 z-10" />
@@ -173,7 +188,7 @@ export default function PackageCard({ pkg }: PackageCardProps) {
         </div>
 
         <h3 className="text-2xl font-bold text-white mb-3 group-hover:text-[#d4af37] transition-colors leading-tight">
-          {pkg.id}. {pkg.title}
+          {displayNumber}. {pkg.title}
         </h3>
         
         <p className="text-gray-400 text-sm leading-relaxed mb-6">

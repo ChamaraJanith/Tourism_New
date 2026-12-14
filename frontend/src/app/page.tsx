@@ -8,7 +8,9 @@ import { AboutUs } from "@/components/landing/about-us";
 import  BoardOfDirectors from "@/components/landing/board-of-directors";
 import { SriLankaClimateLive } from "@/components/landing/sri-lanka-info";
 import { TravelerTestimonials } from "@/components/landing/traveler-testimonials";
- 
+
+export const dynamic = "force-dynamic";
+
 export default function Home() {
   return (
     <div className="flex min-h-full flex-col bg-black text-white">

@@ -11,7 +11,8 @@ import {
   Settings, 
   LogOut,
   Globe,
-  MessageSquareQuote
+  MessageSquareQuote,
+  UserCheck
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
@@ -25,6 +26,7 @@ const ADMIN_MENU = [
   { name: "Users", href: "/users", icon: Users },
   { name: "Representatives", href: "/representatives", icon: Globe },
   { name: "Packages", href: "/packages", icon: Map },
+  { name: "Manage BOD", href: "/bod", icon: UserCheck },
   { name: "Settings", href: "/settings", icon: Settings },
 ];
 

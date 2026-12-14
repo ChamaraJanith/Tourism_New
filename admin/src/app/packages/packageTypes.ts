@@ -1,5 +1,79 @@
 export type PackageGridColumns = 2 | 3 | 4;
 
+export interface PackagesLayoutConfig {
+  mode: "uniform" | "custom";
+  columns: PackageGridColumns;
+  customRows: number[];
+}
+
+export const DEFAULT_PACKAGES_LAYOUT: PackagesLayoutConfig = {
+  mode: "uniform",
+  columns: 3,
+  customRows: [4, 3, 3],
+};
+
+export function parseCustomPatternInput(input: string): number[] {
+  return input
+    .split(/[\s,\-x×/|]+/i)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => Math.floor(Number(part)))
+    .filter((n) => Number.isFinite(n) && n >= 1 && n <= 6);
+}
+
+export function normalizePackagesLayout(raw: unknown): PackagesLayoutConfig {
+  if (!raw || typeof raw !== "object") {
+    return DEFAULT_PACKAGES_LAYOUT;
+  }
+
+  const obj = raw as { mode?: unknown; columns?: unknown; customRows?: unknown };
+  const colsNum = Number(obj.columns);
+  const columns: PackageGridColumns =
+    colsNum === 2 || colsNum === 3 || colsNum === 4 ? colsNum : 3;
+
+  const customRows = Array.isArray(obj.customRows)
+    ? obj.customRows
+        .map((n) => Math.floor(Number(n)))
+        .filter((n) => Number.isFinite(n) && n >= 1 && n <= 6)
+    : [];
+
+  const mode: "uniform" | "custom" =
+    obj.mode === "custom" && customRows.length > 0 ? "custom" : "uniform";
+
+  return {
+    mode,
+    columns,
+    customRows: customRows.length > 0 ? customRows : DEFAULT_PACKAGES_LAYOUT.customRows,
+  };
+}
+
+export function splitPackagesIntoRows<T>(
+  items: T[],
+  customRows: number[]
+): { items: T[]; startIndex: number; targetCols: number }[] {
+  const counts = customRows.filter((n) => Number.isFinite(n) && n >= 1 && n <= 6);
+  if (counts.length === 0) {
+    return items.length > 0 ? [{ items, startIndex: 0, targetCols: 3 }] : [];
+  }
+
+  const rows: { items: T[]; startIndex: number; targetCols: number }[] = [];
+  let cursor = 0;
+  let rowIdx = 0;
+
+  while (cursor < items.length) {
+    const count = counts[Math.min(rowIdx, counts.length - 1)];
+    rows.push({
+      items: items.slice(cursor, cursor + count),
+      startIndex: cursor,
+      targetCols: count,
+    });
+    cursor += count;
+    rowIdx += 1;
+  }
+
+  return rows;
+}
+
 export interface PackageItineraryItem {
   day: string;
   title: string;

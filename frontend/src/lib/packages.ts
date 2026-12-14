@@ -56,7 +56,68 @@ export async function fetchPackages(): Promise<TravelPackage[]> {
 
 export type PackageGridColumns = 2 | 3 | 4;
 
-export async function fetchPackagesGridColumns(): Promise<PackageGridColumns> {
+export interface PackagesLayoutConfig {
+  mode: 'uniform' | 'custom';
+  columns: PackageGridColumns;
+  customRows: number[];
+}
+
+export const DEFAULT_PACKAGES_LAYOUT: PackagesLayoutConfig = {
+  mode: 'uniform',
+  columns: 3,
+  customRows: [4, 3, 3],
+};
+
+export function normalizePackagesLayout(raw: unknown): PackagesLayoutConfig {
+  if (!raw || typeof raw !== 'object') {
+    return DEFAULT_PACKAGES_LAYOUT;
+  }
+
+  const obj = raw as { mode?: unknown; columns?: unknown; customRows?: unknown };
+  const colsNum = Number(obj.columns);
+  const columns: PackageGridColumns =
+    colsNum === 2 || colsNum === 3 || colsNum === 4 ? colsNum : 3;
+
+  const customRows = Array.isArray(obj.customRows)
+    ? obj.customRows
+        .map((n) => Math.floor(Number(n)))
+        .filter((n) => Number.isFinite(n) && n >= 1 && n <= 6)
+    : [];
+
+  const mode: 'uniform' | 'custom' =
+    obj.mode === 'custom' && customRows.length > 0 ? 'custom' : 'uniform';
+
+  return {
+    mode,
+    columns,
+    customRows: customRows.length > 0 ? customRows : DEFAULT_PACKAGES_LAYOUT.customRows,
+  };
+}
+
+export function splitPackagesIntoRows<T>(items: T[], customRows: number[]): { items: T[]; startIndex: number }[] {
+  const counts = customRows.filter((n) => Number.isFinite(n) && n >= 1 && n <= 6);
+  if (counts.length === 0) {
+    return items.length > 0 ? [{ items, startIndex: 0 }] : [];
+  }
+
+  const rows: { items: T[]; startIndex: number }[] = [];
+  let cursor = 0;
+  let rowIdx = 0;
+
+  while (cursor < items.length) {
+    const count = counts[Math.min(rowIdx, counts.length - 1)];
+    rows.push({
+      items: items.slice(cursor, cursor + count),
+      startIndex: cursor,
+    });
+    cursor += count;
+    rowIdx += 1;
+  }
+
+  return rows;
+}
+
+export async function fetchPackagesLayout(): Promise<PackagesLayoutConfig> {
   try {
     const { data, error } = await supabase
       .from('site_settings')
@@ -65,15 +126,16 @@ export async function fetchPackagesGridColumns(): Promise<PackageGridColumns> {
       .maybeSingle();
 
     if (error || !data?.value) {
-      return 3;
+      return DEFAULT_PACKAGES_LAYOUT;
     }
 
-    const cols = Number((data.value as { columns?: unknown })?.columns);
-    if (cols === 2 || cols === 3 || cols === 4) {
-      return cols;
-    }
-    return 3;
+    return normalizePackagesLayout(data.value);
   } catch {
-    return 3;
+    return DEFAULT_PACKAGES_LAYOUT;
   }
+}
+
+export async function fetchPackagesGridColumns(): Promise<PackageGridColumns> {
+  const layout = await fetchPackagesLayout();
+  return layout.columns;
 }

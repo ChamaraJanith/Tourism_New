@@ -1,14 +1,14 @@
 import React from 'react';
-import { fetchPackages, fetchPackagesGridColumns } from '@/lib/packages';
+import { fetchPackages, fetchPackagesLayout } from '@/lib/packages';
 import JourneysGrid from './JourneysGrid';
 import { Sparkles, Map } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PackagesPage() {
-  const [packages, columns] = await Promise.all([
+  const [packages, layout] = await Promise.all([
     fetchPackages(),
-    fetchPackagesGridColumns(),
+    fetchPackagesLayout(),
   ]);
 
   return (
@@ -31,7 +31,7 @@ export default async function PackagesPage() {
           </section>
 
           {/* Packages Grid */}
-          <JourneysGrid initialPackages={packages} initialColumns={columns} />
+          <JourneysGrid initialPackages={packages} initialLayout={layout} />
 
           {/* Tailor-Made Journeys & Closing */}
           <section className="relative overflow-hidden rounded-3xl border border-[#d4af37]/20 bg-[#111416] p-10 md:p-16">

@@ -3,50 +3,62 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
+  DEFAULT_PACKAGES_LAYOUT,
   fetchPackages,
-  fetchPackagesGridColumns,
+  fetchPackagesLayout,
   PackageGridColumns,
+  PackagesLayoutConfig,
+  splitPackagesIntoRows,
 } from '@/lib/packages';
 import { TravelPackage } from './PackageData';
 import PackageCard from './PackageCard';
 
 interface JourneysGridProps {
   initialPackages: TravelPackage[];
-  initialColumns?: PackageGridColumns;
+  initialLayout?: PackagesLayoutConfig;
 }
 
-const GRID_CLASS_BY_COLUMNS: Record<PackageGridColumns, string> = {
+const UNIFORM_GRID_CLASS: Record<PackageGridColumns, string> = {
   2: 'grid grid-cols-1 md:grid-cols-2 gap-8 items-start',
   3: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 items-start',
   4: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 items-start',
 };
 
+const CUSTOM_ROW_CLASS: Record<number, string> = {
+  1: 'grid grid-cols-1 gap-8 items-start max-w-xl mx-auto',
+  2: 'grid grid-cols-1 md:grid-cols-2 gap-8 items-start',
+  3: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 items-start',
+  4: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 items-start',
+  5: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-5 items-start',
+  6: 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-5 items-start',
+};
+
 export default function JourneysGrid({
   initialPackages,
-  initialColumns = 3,
+  initialLayout = DEFAULT_PACKAGES_LAYOUT,
 }: JourneysGridProps) {
   const [packages, setPackages] = useState<TravelPackage[]>(initialPackages);
-  const [columns, setColumns] = useState<PackageGridColumns>(initialColumns);
+  const [layout, setLayout] = useState<PackagesLayoutConfig>(initialLayout);
 
   useEffect(() => {
     setPackages(initialPackages);
   }, [initialPackages]);
 
   useEffect(() => {
-    setColumns(initialColumns);
-  }, [initialColumns]);
+    setLayout(initialLayout);
+  }, [initialLayout]);
 
   useEffect(() => {
     let active = true;
 
     const refresh = async () => {
-      const [latestPackages, latestColumns] = await Promise.all([
+      const [latestPackages, latestLayout] = await Promise.all([
         fetchPackages(),
-        fetchPackagesGridColumns(),
+        fetchPackagesLayout(),
       ]);
       if (active) {
         setPackages(latestPackages);
-        setColumns(latestColumns);
+        setLayout(latestLayout);
       }
     };
 
@@ -67,8 +79,8 @@ export default function JourneysGrid({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'site_settings', filter: 'key=eq.packages_layout' },
         () => {
-          fetchPackagesGridColumns().then((cols) => {
-            if (active) setColumns(cols);
+          fetchPackagesLayout().then((nextLayout) => {
+            if (active) setLayout(nextLayout);
           });
         }
       )
@@ -91,9 +103,27 @@ export default function JourneysGrid({
     );
   }
 
+  if (layout.mode === 'custom' && layout.customRows.length > 0) {
+    const rows = splitPackagesIntoRows(packages, layout.customRows);
+    return (
+      <section className="mb-24 space-y-8">
+        {rows.map((row, rowIdx) => {
+          const rowCols = Math.min(6, Math.max(1, layout.customRows[Math.min(rowIdx, layout.customRows.length - 1)] || 3));
+          return (
+            <div key={`row-${rowIdx}`} className={CUSTOM_ROW_CLASS[rowCols] || CUSTOM_ROW_CLASS[3]}>
+              {row.items.map((pkg, idx) => (
+                <PackageCard key={pkg.id} pkg={pkg} index={row.startIndex + idx} />
+              ))}
+            </div>
+          );
+        })}
+      </section>
+    );
+  }
+
   return (
     <section className="mb-24">
-      <div className={GRID_CLASS_BY_COLUMNS[columns] || GRID_CLASS_BY_COLUMNS[3]}>
+      <div className={UNIFORM_GRID_CLASS[layout.columns] || UNIFORM_GRID_CLASS[3]}>
         {packages.map((pkg, idx) => (
           <PackageCard key={pkg.id} pkg={pkg} index={idx} />
         ))}
